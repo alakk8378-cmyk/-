@@ -462,6 +462,34 @@
             border-bottom: none;
         }
 
+        /* ==========================================
+           عرض أمين لورقة Google Sheets (لوحة التحكم / الملخص)
+           ========================================== */
+        .table-glass .sheet-grid {
+            width: auto;
+            border-collapse: collapse;
+            table-layout: fixed;
+            background: #ffffff;
+            direction: rtl;
+            font-family: Arial, 'Cairo', 'Segoe UI', sans-serif;
+            font-size: 11pt;
+            color: #000000;
+        }
+
+        .table-glass .sheet-grid td {
+            padding: 2px 4px;
+            border: none;
+            color: inherit;
+            line-height: 1.25;
+            height: 21px;
+            vertical-align: middle;
+            overflow: visible;
+        }
+
+        .table-glass .sheet-grid tr:hover td {
+            background-color: transparent;
+        }
+
         .empty-state {
             text-align: center;
             padding: 3rem 2rem;
@@ -731,6 +759,49 @@
         .submit-btn:hover {
             transform: translateY(-2px);
             box-shadow: 0 5px 20px var(--gold-glow);
+        }
+
+        /* أزرار إضافة القيم في ورقة مرجع */
+        .ref-hint {
+            color: var(--text-muted);
+            font-size: 0.9rem;
+            margin-bottom: 0.8rem;
+            text-align: center;
+        }
+
+        .ref-col-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 0.7rem;
+            margin-top: 0.5rem;
+        }
+
+        .ref-col-btn {
+            padding: 0.9rem;
+            border-radius: var(--radius-sm);
+            border: 1px solid var(--glass-border);
+            background: rgba(8, 24, 52, 0.85);
+            color: var(--text);
+            cursor: pointer;
+            font-family: inherit;
+            font-size: 1rem;
+            font-weight: 600;
+            transition: all 0.25s ease;
+        }
+
+        .ref-col-btn:hover {
+            border-color: var(--gold);
+            background: rgba(212, 175, 55, 0.12);
+        }
+
+        .auto-total {
+            background: rgba(212, 175, 55, 0.10) !important;
+            color: var(--gold-light) !important;
+            font-weight: 700;
+        }
+
+        @media (max-width: 480px) {
+            .ref-col-grid { grid-template-columns: 1fr; }
         }
 
         /* ==========================================
@@ -1254,6 +1325,23 @@
             return WRITABLE_SHEETS.some(function(s) { return s.trim() === t; });
         }
 
+        // أوراق تُعرض كما هي في Google Sheets (دمج + ألوان + تنسيق كامل)
+        var LAYOUT_SHEETS = {
+            'لوحة التحكم': 'A1:Z200',
+            'الملخص الشهري': 'A1:Z200'
+        };
+
+        function isLayoutSheet(tabName) {
+            var t = String(tabName || '').trim();
+            return Object.prototype.hasOwnProperty.call(LAYOUT_SHEETS, t);
+        }
+
+        function getLayoutRange(tabName) {
+            var t = String(tabName || '').trim();
+            var quoted = "'" + t.replace(/'/g, "''") + "'";
+            return quoted + '!' + (LAYOUT_SHEETS[t] || 'A1:Z80');
+        }
+
         // الأوراق التي يُسمح فيها بطباعة صف يحوي خلية مدمجة عند النقر عليه
         var PRINT_SHEETS = [];
 
@@ -1353,6 +1441,67 @@
                 idx = idx * 26 + (str.charCodeAt(c) - 64);
             }
             return idx - 1;
+        }
+
+        // تحويل رقم العمود الصفري إلى حروف (0=A, 1=B, ...)
+        function colIndexToLetters(idx) {
+            var letters = '';
+            idx = idx + 1;
+            while (idx > 0) {
+                var rem = (idx - 1) % 26;
+                letters = String.fromCharCode(65 + rem) + letters;
+                idx = Math.floor((idx - 1) / 26);
+            }
+            return letters;
+        }
+
+        // قراءة رقم من نص قد يحتوي أرقاماً عربية أو فواصل عربية
+        function normalizeNumber(value) {
+            var s = String(value === undefined || value === null ? '' : value).trim();
+            var ar = '٠١٢٣٤٥٦٧٨٩';
+            var fa = '۰۱۲۳۴۵۶۷۸۹';
+            s = s.replace(/[٠-٩]/g, function(d) { return String(ar.indexOf(d)); });
+            s = s.replace(/[۰-۹]/g, function(d) { return String(fa.indexOf(d)); });
+            s = s.replace(/٬/g, '').replace(/٫/g, '.').replace(/,/g, '');
+            var m = s.match(/-?\d+(\.\d+)?/);
+            return m ? parseFloat(m[0]) : NaN;
+        }
+
+        // ربط حقلي الكمية وسعر الوحدة بحقل الإجمالي في المبيعات والمشتريات
+        function bindAutoTotal(tabName, visibleHeaders, emptyOffset) {
+            if (tabName !== 'المبيعات' && tabName !== 'المشتريات') return;
+            var qtyIdx = -1, priceIdx = -1, totalIdx = -1;
+            (visibleHeaders || []).forEach(function(h, i) {
+                var name = String(h || '').trim();
+                if (name === 'الكمية') qtyIdx = i;
+                else if (name === 'سعر الوحدة' || name === 'سعر شراء الوحدة') priceIdx = i;
+                else if (name === 'الإجمالي') totalIdx = i;
+            });
+            if (qtyIdx < 0 || priceIdx < 0 || totalIdx < 0) return;
+
+            var qtyInput = document.getElementById('field-' + (qtyIdx + emptyOffset));
+            var priceInput = document.getElementById('field-' + (priceIdx + emptyOffset));
+            var totalInput = document.getElementById('field-' + (totalIdx + emptyOffset));
+            if (!qtyInput || !priceInput || !totalInput) return;
+
+            totalInput.readOnly = true;
+            totalInput.classList.add('auto-total');
+            totalInput.placeholder = 'يُحسب تلقائياً';
+
+            function recalc() {
+                var q = normalizeNumber(qtyInput.value);
+                var p = normalizeNumber(priceInput.value);
+                if (!isNaN(q) && !isNaN(p) &&
+                    qtyInput.value.trim() !== '' && priceInput.value.trim() !== '') {
+                    totalInput.value = String(Math.round(q * p * 100) / 100);
+                } else {
+                    totalInput.value = '';
+                }
+            }
+
+            qtyInput.addEventListener('input', recalc);
+            priceInput.addEventListener('input', recalc);
+            recalc();
         }
 
         // كشف صف العناوين الحقيقي: أول صف يحوي أكبر عدد من الخلايا غير الفارغة
@@ -1650,6 +1799,140 @@
                 });
             });
             return { merges: merges, fontSizes: fontSizes };
+        }
+
+        // ============================================
+        // عرض أمين لورقة Google Sheets كما هي
+        // (يُستخدم للوحة التحكم والملخص الشهري)
+        // ============================================
+        async function getSheetVisualData(tabName) {
+            var range = getLayoutRange(tabName);
+            var fields = 'sheets(properties.title,merges,data(startRow,startColumn,' +
+                'rowData(values(formattedValue,effectiveFormat)),' +
+                'rowMetadata,columnMetadata))';
+            var data = await sheetsGet(
+                '?includeGridData=true' +
+                '&ranges=' + encodeURIComponent(range) +
+                '&fields=' + encodeURIComponent(fields)
+            );
+            var tName = String(tabName).trim();
+            var sheet = (data.sheets || []).find(function(s) {
+                return s.properties && String(s.properties.title).trim() === tName;
+            }) || (data.sheets && data.sheets[0]);
+            if (!sheet) throw new Error('لم يتم العثور على الورقة');
+            var grid = (sheet.data && sheet.data[0]) || {};
+            return {
+                merges: sheet.merges || [],
+                rowData: grid.rowData || [],
+                rowMetadata: grid.rowMetadata || [],
+                columnMetadata: grid.columnMetadata || [],
+                startRow: grid.startRow || 0,
+                startColumn: grid.startColumn || 0
+            };
+        }
+
+        // تحويل لون Google Sheets (0..1) إلى CSS
+        function sheetColorToCss(color) {
+            if (!color) return '';
+            var a = (color.alpha === undefined || color.alpha === null) ? 1 : color.alpha;
+            var r = Math.round((color.red || 0) * 255);
+            var g = Math.round((color.green || 0) * 255);
+            var b = Math.round((color.blue || 0) * 255);
+            if (a >= 0.999) return 'rgb(' + r + ',' + g + ',' + b + ')';
+            return 'rgba(' + r + ',' + g + ',' + b + ',' + a + ')';
+        }
+
+        // تحويل حدود الخلية إلى CSS
+        function sheetBorderToCss(borders) {
+            if (!borders) return '';
+            var out = '';
+            ['top', 'bottom', 'left', 'right'].forEach(function(side) {
+                var b = borders[side];
+                if (!b || !b.style || b.style === 'NONE') return;
+                var style = 'solid';
+                if (b.style === 'DOTTED') style = 'dotted';
+                else if (b.style === 'DASHED') style = 'dashed';
+                else if (b.style === 'DOUBLE') style = 'double';
+                var width = '1px';
+                if (b.style === 'THICK') width = '3px';
+                else if (b.style === 'MEDIUM') width = '2px';
+                var color = sheetColorToCss(b.color) || '#000000';
+                out += 'border-' + side + ':' + width + ' ' + style + ' ' + color + ';';
+            });
+            return out;
+        }
+
+        // بناء تنسيق CSS لخلية من effectiveFormat
+        function sheetCellStyle(fmt) {
+            fmt = fmt || {};
+            var css = [];
+
+            var bg = sheetColorToCss(fmt.backgroundColor);
+            if (bg) css.push('background-color:' + bg);
+
+            var tf = fmt.textFormat || {};
+            var fg = sheetColorToCss(tf.foregroundColor);
+            if (fg) css.push('color:' + fg);
+            if (tf.bold) css.push('font-weight:700');
+            if (tf.italic) css.push('font-style:italic');
+            var deco = [];
+            if (tf.underline) deco.push('underline');
+            if (tf.strikethrough) deco.push('line-through');
+            if (deco.length) css.push('text-decoration:' + deco.join(' '));
+            if (tf.fontSize) css.push('font-size:' + tf.fontSize + 'pt');
+            if (tf.fontFamily) {
+                css.push('font-family:\'' + String(tf.fontFamily).replace(/'/g, '') +
+                    '\', \'Cairo\', Arial, sans-serif');
+            }
+
+            var h = fmt.horizontalAlignment;
+            if (h === 'LEFT') css.push('text-align:left');
+            else if (h === 'CENTER') css.push('text-align:center');
+            else if (h === 'RIGHT') css.push('text-align:right');
+
+            var v = fmt.verticalAlignment;
+            if (v === 'TOP') css.push('vertical-align:top');
+            else if (v === 'MIDDLE') css.push('vertical-align:middle');
+            else if (v === 'BOTTOM') css.push('vertical-align:bottom');
+
+            if (fmt.wrapStrategy === 'WRAP') {
+                css.push('white-space:normal');
+                css.push('word-break:break-word');
+            } else if (fmt.wrapStrategy === 'CLIP') {
+                css.push('white-space:nowrap');
+                css.push('overflow:hidden');
+            } else {
+                css.push('white-space:nowrap');
+            }
+
+            css.push(sheetBorderToCss(fmt.borders));
+            return css.join(';');
+        }
+
+        // هل تحتوي الخلية على قيمة أو لون/حدود تستحق العرض؟
+        function cellHasVisual(cell) {
+            if (!cell) return false;
+            var val = cell.formattedValue;
+            if (val !== undefined && val !== null && String(val).trim() !== '') return true;
+
+            var fmt = cell.effectiveFormat;
+            if (!fmt) return false;
+
+            var bg = fmt.backgroundColor;
+            if (bg && (bg.red !== undefined || bg.green !== undefined || bg.blue !== undefined)) {
+                var isWhite = (bg.red || 0) >= 0.999 && (bg.green || 0) >= 0.999 && (bg.blue || 0) >= 0.999;
+                if (!isWhite) return true;
+            }
+
+            var b = fmt.borders;
+            if (b) {
+                var sides = ['top', 'bottom', 'left', 'right'];
+                for (var i = 0; i < sides.length; i++) {
+                    var side = b[sides[i]];
+                    if (side && side.style && side.style !== 'NONE') return true;
+                }
+            }
+            return false;
         }
 
         // بناء خريطة الخلايا المدمجة (للتخطي في الجدول)
@@ -2231,15 +2514,15 @@
                 this.dom.contentSection.classList.remove('hidden');
                 this.dom.contentSection.classList.add('active');
 
-                // إظهار الزر العائم فقط للأوراق القابلة للكتابة
-                if (isWritable(tabName)) {
+                // إظهار الزر العائم للأوراق القابلة للكتابة وورقة مرجع
+                if (isWritable(tabName) || tabName === 'مرجع') {
                     this.dom.fab.classList.add('active');
                 } else {
                     this.dom.fab.classList.remove('active');
                 }
 
-                // إظهار زر مرجع المهمة فقط في صفحة "مرجع مهمته"
-                if (tabName && tabName.indexOf('مرجع') !== -1) {
+                // إظهار زر مرجع المهمة القديم في صفحاته الأخرى فقط (وليس ورقة مرجع)
+                if (tabName && tabName.indexOf('مرجع') !== -1 && tabName !== 'مرجع') {
                     this.dom.fabTask.classList.add('active');
                 } else {
                     this.dom.fabTask.classList.remove('active');
@@ -2325,6 +2608,12 @@
                 this.dom.tableContainer.innerHTML =
                     '<div class="empty-state"><div class="empty-icon">⏳</div><p>جاري تحميل البيانات...</p></div>';
 
+                // الأوراق ذات التصميم الخاص (لوحة التحكم / الملخص) تُعرض كما هي في Google Sheets
+                if (isLayoutSheet(tabName)) {
+                    this.loadLayoutSheet(tabName);
+                    return;
+                }
+
                 readTab(tabName).then(function(data) {
                     var headers = data.headers;
                     var rows = data.rows;
@@ -2368,6 +2657,117 @@
                         '<p style="font-size:0.85rem;margin-top:0.5rem;color:var(--text-muted);">' +
                         err.message + '</p></div>';
                 });
+            },
+
+            // تحميل وعرض ورقة بتنسيقها الكامل (لوحة التحكم / الملخص الشهري)
+            loadLayoutSheet: function(tabName) {
+                var self = this;
+                this.state.headers = [];
+                this.state.currentHeaders = [];
+                this.state.currentRows = [];
+                this.dom.tableContainer.innerHTML =
+                    '<div class="empty-state"><div class="empty-icon">⏳</div><p>جاري تحميل البيانات...</p></div>';
+
+                getSheetVisualData(tabName).then(function(grid) {
+                    self.renderSheetGrid(tabName, grid);
+                }).catch(function(err) {
+                    console.error('خطأ في تحميل عرض الورقة:', err);
+                    self.dom.tableContainer.innerHTML =
+                        '<div class="empty-state"><div class="empty-icon">⚠️</div>' +
+                        '<p>فشل تحميل البيانات</p>' +
+                        '<p style="font-size:0.85rem;margin-top:0.5rem;color:var(--text-muted);">' +
+                        escapeHtml(err.message) + '</p></div>';
+                });
+            },
+
+            // عرض شبكة الورقة مع الدمج والألوان والخطوط والحدود وأبعاد الأعمدة والصفوف
+            renderSheetGrid: function(tabName, grid) {
+                var rowData = grid.rowData || [];
+                var merges = grid.merges || [];
+                var startRow = grid.startRow || 0;
+                var startCol = grid.startColumn || 0;
+                var mergeMap = buildMergeMap(merges);
+
+                var totalCols = 0;
+                rowData.forEach(function(r) {
+                    if (r && r.values && r.values.length > totalCols) totalCols = r.values.length;
+                });
+                merges.forEach(function(m) {
+                    var span = (m.endColumnIndex || 0) - startCol;
+                    if (span > totalCols) totalCols = span;
+                });
+
+                // تجاهل الأعمدة الزائدة في نهاية الجدول (فارغة بلا قيمة أو لون أو حدود)
+                var contentCols = 0;
+                rowData.forEach(function(r) {
+                    var vals = (r && r.values) || [];
+                    vals.forEach(function(cell, ci) {
+                        if (cellHasVisual(cell) && ci + 1 > contentCols) contentCols = ci + 1;
+                    });
+                });
+                if (contentCols > 0 && contentCols < totalCols) totalCols = contentCols;
+
+                var totalRows = rowData.length;
+                merges.forEach(function(m) {
+                    var span = (m.endRowIndex || 0) - startRow;
+                    if (span > totalRows) totalRows = span;
+                });
+
+                if (totalCols === 0 || totalRows === 0) {
+                    this.dom.tableContainer.innerHTML =
+                        '<div class="empty-state"><div class="empty-icon">📭</div>' +
+                        '<p>لا توجد بيانات في \'' + escapeHtml(tabName) + '\'</p></div>';
+                    return;
+                }
+
+                var colsMeta = grid.columnMetadata || [];
+                var rowsMeta = grid.rowMetadata || [];
+
+                var totalWidth = 0;
+                var colWidths = [];
+                for (var wc = 0; wc < totalCols; wc++) {
+                    var cw = colsMeta[wc] && colsMeta[wc].pixelSize ? colsMeta[wc].pixelSize : 120;
+                    colWidths.push(cw);
+                    totalWidth += cw;
+                }
+
+                var html = '<table class="sheet-grid" style="width:' + totalWidth + 'px"><colgroup>';
+                for (var c = 0; c < totalCols; c++) {
+                    html += '<col style="width:' + colWidths[c] + 'px">';
+                }
+                html += '</colgroup><tbody>';
+
+                for (var r = 0; r < totalRows; r++) {
+                    var absRow = startRow + r;
+                    var rh = rowsMeta[r] && rowsMeta[r].pixelSize;
+                    html += '<tr' + (rh ? ' style="height:' + rh + 'px"' : '') + '>';
+                    for (var cc = 0; cc < totalCols; cc++) {
+                        var absCol = startCol + cc;
+                        var key = absRow + ',' + absCol;
+                        if (mergeMap.skip[key]) continue;
+                        var a = mergeMap.anchors[key];
+
+                        var cell = rowData[r] && rowData[r].values ? rowData[r].values[cc] : null;
+                        var fmt = cell && cell.effectiveFormat ? cell.effectiveFormat : null;
+                        var text = cell && cell.formattedValue !== undefined && cell.formattedValue !== null ?
+                            String(cell.formattedValue) : '';
+
+                        html += '<td';
+                        if (a) {
+                            var spanCols = Math.min(a.colspan || 1, totalCols - cc);
+                            var spanRows = Math.min(a.rowspan || 1, totalRows - r);
+                            if (spanCols > 1) html += ' colspan="' + spanCols + '"';
+                            if (spanRows > 1) html += ' rowspan="' + spanRows + '"';
+                        }
+                        var style = sheetCellStyle(fmt);
+                        if (style) html += ' style="' + style + '"';
+                        html += '>' + escapeHtml(text).replace(/\n/g, '<br>') + '</td>';
+                    }
+                    html += '</tr>';
+                }
+
+                html += '</tbody></table>';
+                this.dom.tableContainer.innerHTML = html;
             },
 
             // عرض الجدول مع دعم الخلايا المدمجة وحجم الخط
@@ -2537,7 +2937,15 @@
             openEntryForm: async function() {
                 var tabName = this.state.currentTab;
 
-                if (!tabName || !isWritable(tabName)) {
+                if (!tabName) return;
+
+                // وضع خاص لورقة مرجع: إضافة قيمة إلى عمود محدد
+                if (tabName === 'مرجع') {
+                    this.openReferenceQuickAdd();
+                    return;
+                }
+
+                if (!isWritable(tabName)) {
                     this.showToast('✋ الكتابة متاحة فقط للأوراق المحددة');
                     return;
                 }
@@ -2550,6 +2958,7 @@
 
                 var tabFormat = this.state.tabFormat && this.state.tabFormat[tabName] || {};
                 this.state.isEntryOpen = true;
+                this.state._referenceMode = false;
                 this.dom.entryTitle.textContent = 'إضافة بيانات إلى ' + tabName;
                 this.dom.formFields.innerHTML =
                     '<div class="empty-state"><div class="empty-icon">⏳</div><p>جاري تحميل الحقول...</p></div>';
@@ -2684,10 +3093,105 @@
                     this.initComboboxes(fieldOptions);
                 }
 
+                // حساب الإجمالي تلقائياً في المبيعات والمشتريات
+                bindAutoTotal(tabName, visibleHeaders, emptyOffset);
+
                 setTimeout(function() {
                     var firstInput = App.dom.formFields.querySelector('input');
                     if (firstInput) firstInput.focus();
                 }, 300);
+            },
+
+            // ============================================
+            // إضافة سريعة إلى أعمدة ورقة مرجع
+            // ============================================
+            openReferenceQuickAdd: function() {
+                var self = this;
+                var headers = this.state.headers || [];
+                var excluded = ['F', 'G', 'H', 'I', 'K'];
+                var items = [];
+
+                headers.forEach(function(h, i) {
+                    var name = String(h || '').trim();
+                    if (!name) return;
+                    var letter = colIndexToLetters(i);
+                    if (excluded.indexOf(letter) !== -1) return;
+                    items.push({ letter: letter, name: name });
+                });
+
+                this.state.isEntryOpen = true;
+                this.state._referenceMode = true;
+                this.state._refCol = null;
+                this.state._refName = '';
+                this.state.editingRowIndex = null;
+
+                this.dom.entryTitle.textContent = 'إضافة إلى ورقة مرجع';
+                this.dom.entryModal.classList.add('active');
+
+                if (!items.length) {
+                    this.dom.formFields.innerHTML =
+                        '<div class="empty-state"><div class="empty-icon">⚠️</div>' +
+                        '<p>لا توجد أعمدة متاحة للإضافة</p></div>';
+                    return;
+                }
+
+                this.dom.formFields.innerHTML =
+                    '<p class="ref-hint">اختر العمود المراد إضافة قيمة إليه:</p>' +
+                    '<div class="ref-col-grid">' +
+                    items.map(function(it) {
+                        return '<button type="button" class="ref-col-btn" data-col="' + it.letter +
+                            '" data-name="' + escapeHtml(it.name) + '">' + escapeHtml(it.name) + '</button>';
+                    }).join('') +
+                    '</div>';
+
+                this.dom.formFields.querySelectorAll('.ref-col-btn').forEach(function(btn) {
+                    btn.addEventListener('click', function() {
+                        self.openRefValueInput(this.getAttribute('data-col'), this.getAttribute('data-name'));
+                    });
+                });
+            },
+
+            // إظهار مربع إدخال القيمة بعد اختيار العمود
+            openRefValueInput: function(col, name) {
+                this.state._refCol = col;
+                this.state._refName = name;
+                this.dom.formFields.innerHTML =
+                    '<div class="form-group">' +
+                    '<label for="ref-value-input">' + escapeHtml(name) + '</label>' +
+                    '<input type="text" id="ref-value-input" placeholder="أدخل قيمة جديدة" autocomplete="off">' +
+                    '</div>' +
+                    '<p class="ref-hint">ستُضاف القيمة إلى أول خلية فارغة في العمود ' + col + '.</p>';
+                var inp = document.getElementById('ref-value-input');
+                if (inp) inp.focus();
+            },
+
+            // حفظ القيمة في أول خلية فارغة بالعمود المحدد
+            handleReferenceSubmit: function() {
+                var self = this;
+                var col = this.state._refCol;
+                var name = this.state._refName || '';
+                var input = document.getElementById('ref-value-input');
+                var val = input ? input.value.trim() : '';
+
+                if (!col) {
+                    this.showToast('اختر العمود أولاً');
+                    return;
+                }
+                if (!val) {
+                    this.showToast('أدخل قيمة أولاً');
+                    if (input) input.focus();
+                    return;
+                }
+
+                this.showToast('جاري الحفظ...');
+                appendToColumn('مرجع', col, val).then(function() {
+                    self.showToast('✅ تمت إضافة ' + name);
+                    self.closeEntryForm();
+                    self.loadTabData('مرجع');
+                }).catch(function(err) {
+                    console.error('خطأ في إضافة قيمة إلى مرجع:', err);
+                    self.showToast('❌ فشل الحفظ: ' + err.message);
+                });
             },
 
             // تهيئة جميع حقول القوائم القابلة للبحث
@@ -2718,6 +3222,9 @@
             // إغلاق نافذة الإدخال
             closeEntryForm: function() {
                 this.state.isEntryOpen = false;
+                this.state._referenceMode = false;
+                this.state._refCol = null;
+                this.state._refName = '';
                 this.dom.entryModal.classList.remove('active');
             },
 
@@ -2763,6 +3270,11 @@
             handleEntrySubmit: function() {
                 var tabName = this.state.currentTab;
                 var self = this;
+
+                if (this.state._referenceMode) {
+                    this.handleReferenceSubmit();
+                    return;
+                }
 
                 if (this.state._dischargeMode) {
                     this.handleDischargeSubmit();
@@ -3058,6 +3570,9 @@
 
                 // تهيئة القوائم القابلة للبحث
                 this.initComboboxes(fieldOptions);
+
+                // حساب الإجمالي تلقائياً عند تعديل صف في المبيعات أو المشتريات
+                bindAutoTotal(tabName, visibleHeaders, emptyOffset);
 
                 setTimeout(function() {
                     var firstInput = App.dom.formFields.querySelector('input');
